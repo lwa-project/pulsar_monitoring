@@ -379,7 +379,7 @@ def main(args):
             sess.data_return_method = 'UCF'
             sess.ucf_username = "pulsar/%s/%s" % (_PROJECT_ID, bdy.name)
             proj = lslsdf.Project(lslobs, _PROJECT_NAME, _PROJECT_ID, [sess,])
-            sdf = proj.render(verbose=False)
+            sdf = proj.render()
             
             if not args.maintenance_only and not args.dry_run:
                 filename = '%s_%s_%s_%04d_B%i.sdf' % (proj.id, bdy_start.strftime("%y%m%d"), 
