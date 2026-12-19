@@ -177,9 +177,8 @@ def load_last_observed(filename=_LAST_OBSERVED_FILENAME):
     last_mjds = {}
     if os.path.exists(filename):
         ## Read
-        fh = open(filename, 'r')
-        lines = fh.readlines()
-        fh.close()
+        with open(filename, 'r') as fh:
+            lines = fh.readlines()
         ## Parse
         for line in lines:
             line = line.strip().rstrip()
@@ -204,9 +203,8 @@ def load_catalog():
     
     # Load in the target list
     ## Read
-    fh = open(_CATALOG_FILENAME, 'r')
-    lines = fh.readlines()
-    fh.close()
+    with open(_CATALOG_FILENAME, 'r') as fh:
+        lines = fh.readlines()
     ## Parse
     bdys = []
     for line in lines:
@@ -232,23 +230,22 @@ def save_catalog(bdys):
     
     if os.path.exists(_CATALOG_FILENAME):
         shutil.copy(_CATALOG_FILENAME, _CATALOG_FILENAME+'.old')
-    fh = open(_CATALOG_FILENAME, 'w')
-    fh.write('############################################\n')
-    fh.write('#                                          #\n')
-    fh.write('# Columns:                                 #\n')
-    fh.write('#   1. Name                                #\n')
-    fh.write('#   2. RA - HH:MM:SS.SS - J2000            #\n')
-    fh.write('#   3. Declination - sDD:MM:SS.S - J2000   #\n')
-    fh.write('#   4. Observation Duration - hours        #\n')
-    fh.write('#   5. Observing Cadence - days            #\n')
-    fh.write('#                                          #\n')
-    fh.write('# The last MJD observed for each pulsar is #\n')
-    fh.write('# kept in last_observed.txt.               #\n')
-    fh.write('#                                          #\n')
-    fh.write('############################################\n')
-    for bdy in bdys:
-        fh.write("%s\n" % bdy.to_line())
-    fh.close()
+    with open(_CATALOG_FILENAME, 'w') as fh:
+        fh.write('############################################\n')
+        fh.write('#                                          #\n')
+        fh.write('# Columns:                                 #\n')
+        fh.write('#   1. Name                                #\n')
+        fh.write('#   2. RA - HH:MM:SS.SS - J2000            #\n')
+        fh.write('#   3. Declination - sDD:MM:SS.S - J2000   #\n')
+        fh.write('#   4. Observation Duration - hours        #\n')
+        fh.write('#   5. Observing Cadence - days            #\n')
+        fh.write('#                                          #\n')
+        fh.write('# The last MJD observed for each pulsar is #\n')
+        fh.write('# kept in last_observed.txt.               #\n')
+        fh.write('#                                          #\n')
+        fh.write('############################################\n')
+        for bdy in bdys:
+            fh.write("%s\n" % bdy.to_line())
 
 
 def save_last_observed(bdys):
@@ -263,11 +260,10 @@ def save_last_observed(bdys):
             os.rename('%s.%i' % (_LAST_OBSERVED_FILENAME, i-1), '%s.%i' % (_LAST_OBSERVED_FILENAME, i))
     if os.path.exists(_LAST_OBSERVED_FILENAME):
         shutil.copy(_LAST_OBSERVED_FILENAME, _LAST_OBSERVED_FILENAME+'.1')
-    fh = open(_LAST_OBSERVED_FILENAME, 'w')
-    fh.write('# Name       Last MJD Observed\n')
-    for bdy in bdys:
-        fh.write("%-11s  %i\n" % (bdy.name, bdy.last_mjd))
-    fh.close()
+    with open(_LAST_OBSERVED_FILENAME, 'w') as fh:
+        fh.write('# Name       Last MJD Observed\n')
+        for bdy in bdys:
+            fh.write("%-11s  %i\n" % (bdy.name, bdy.last_mjd))
 
 
 _SPACE_CONVERSION_RATE = 19.6e6 / 4096 * 4128 * 2 * 2 * 2    # B/s for two pols, two tunings, and two beams
@@ -432,11 +428,10 @@ def main(args):
         
     # Load in the next session ID
     try:
-        fh = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'state'), 'r')
-        line = fh.read()
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'state'), 'r') as fh:
+            line = fh.read()
         old_project_id, session_id = line.split(None, 1)
         session_id = int(session_id, 10)
-        fh.close()
         ## Check so that we can reset the session ID whenever the project code changes
         if old_project_id != _PROJECT_ID:
             raise ValueError
@@ -475,9 +470,8 @@ def main(args):
                                                       sess.id, sess.drx_beam)
                 filename = os.path.join(sdf_dir, filename)
                 
-                fh = open(filename, 'w')
-                fh.write(sdf)
-                fh.close()
+                with open(filename, 'w') as fh:
+                    fh.write(sdf)
                 
                 fileids.append(session_id)
                 filenames.append(filename)
@@ -496,15 +490,14 @@ def main(args):
             print("schedule_sdfs() failed with '%s'" % str(scheduling_error))
         bi.stop()
         if not success:
-            fh = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'runtime.log'), 'a')
-            fh.write("Failed Scheduling for UTC %s to %s\n" % (orig_start.strftime('%Y/%m/%d %H:%M:%S'), 
-                                                               orig_stop.strftime('%Y/%m/%d %H:%M:%S')))
-            fh.write("  Scheduling Error:\n")
-            try:
-                fh.write("    %s\n" % scheduling_error)
-            except NameError:
-                fh.write("    Too many failed attempts to schedule\n")
-            fh.close()
+            with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'runtime.log'), 'a') as fh:
+                fh.write("Failed Scheduling for UTC %s to %s\n" % (orig_start.strftime('%Y/%m/%d %H:%M:%S'), 
+                                                                   orig_stop.strftime('%Y/%m/%d %H:%M:%S')))
+                fh.write("  Scheduling Error:\n")
+                try:
+                    fh.write("    %s\n" % scheduling_error)
+                except NameError:
+                    fh.write("    Too many failed attempts to schedule\n")
             
             for fileid in fileids:
                 try:
@@ -520,9 +513,8 @@ def main(args):
     print("SDFs successfully scheduled")
     if not args.maintenance_only and not args.dry_run:
         # Write out new session id
-        fh = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'state'), 'w')
-        fh.write("%s %i\n" % (_PROJECT_ID, session_id))
-        fh.close()
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'state'), 'w') as fh:
+            fh.write("%s %i\n" % (_PROJECT_ID, session_id))
         
         # Update list to get it ready to write back out.  In the process, deal with any 
         # opportunistic targets
@@ -624,13 +616,12 @@ def main(args):
             rpt.append( [bdy_stop, "%s stops on beams %i and %i" % (bdy.name, bdy.beams[0], bdy.beams[1])] )
         rpt.sort()
     
-        fh = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'runtime.log'), 'a')
-        fh.write("Completed Scheduling for UTC %s to %s\n" % (orig_start.strftime('%Y/%m/%d %H:%M:%S'), 
-                                                              orig_stop.strftime('%Y/%m/%d %H:%M:%S')))
-        fh.write("  Timeline:\n")
-        for t,info in rpt:
-            fh.write("    %s - %s\n" % (t.strftime("%Y/%m/%d %H:%M:%S"), info))
-        fh.close()
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'runtime.log'), 'a') as fh:
+            fh.write("Completed Scheduling for UTC %s to %s\n" % (orig_start.strftime('%Y/%m/%d %H:%M:%S'), 
+                                                                  orig_stop.strftime('%Y/%m/%d %H:%M:%S')))
+            fh.write("  Timeline:\n")
+            for t,info in rpt:
+                fh.write("    %s - %s\n" % (t.strftime("%Y/%m/%d %H:%M:%S"), info))
 
 
 if __name__ == "__main__":
