@@ -1,6 +1,9 @@
 # Configuration
 LK009_Pulsars.txt.old
+Pulsar_Catalog.txt.old
 state
+last_observed.txt
+last_observed.txt.[0-9]
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
