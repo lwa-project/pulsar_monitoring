@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 
 from lsl.common.mcs import datetime_to_mjdmpm as dt2mjd
 
-from runPulsarMonitoring import _CATALOG_FILENAME, Pulsar
+from runPulsarMonitoring import load_catalog
 
 
 def main(args):
@@ -23,20 +23,7 @@ def main(args):
     mjd, _ = dt2mjd(datetime.now(tz=timezone.utc))
     
     # Load in the target list
-    ## Read
-    fh = open(_CATALOG_FILENAME, 'r')
-    lines = fh.readlines()
-    fh.close()
-    ## Parse
-    bdys = []
-    for line in lines:
-        line = line.strip().rstrip()
-        if line[0] == '#':
-            continue
-        elif len(line) < 3:
-            continue
-        bdy = Pulsar.from_line(line)
-        bdys.append(bdy)
+    bdys = load_catalog()
         
     # Search for missed pulsars
     missed = []

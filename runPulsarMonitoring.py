@@ -12,7 +12,6 @@ import numpy
 import shutil
 import argparse
 import subprocess
-from io import IOBase
 from datetime import datetime, timedelta, timezone
 
 from lsl import astro
@@ -28,6 +27,15 @@ from lwa_mcs.exc import cancel_observation
 
 # Pulsar catalog location
 _CATALOG_FILENAME = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'Pulsar_Catalog.txt')
+
+
+# Location of the file that tracks when each pulsar was last observed.  This
+# is updated every time observations are scheduled and is not kept in git.
+_LAST_OBSERVED_FILENAME = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'last_observed.txt')
+
+
+# Number of backups of the last observed file to keep (.1 is the most recent)
+_LAST_OBSERVED_BACKUPS = 5
 
 
 # Obsever and project information
@@ -53,7 +61,7 @@ class Pulsar(ephem.FixedBody):
         Return a new Pulsar instance generated from a line in the catalog file.
         """
         
-        name, ra, dec, duration, cadence, mjd = line.split(None, 5)
+        name, ra, dec, duration, cadence = line.split(None, 4)
         bdy = cls()
         bdy.name = name
         bdy._ra = ra
@@ -61,7 +69,7 @@ class Pulsar(ephem.FixedBody):
         bdy._epoch = ephem.J2000
         bdy.duration = float(duration)*3600.0
         bdy.cadence = int(cadence, 10)
-        bdy.last_mjd = int(mjd, 10)
+        bdy.last_mjd = 0
         return bdy
         
     def to_line(self):
@@ -69,21 +77,11 @@ class Pulsar(ephem.FixedBody):
         Return a text string that is the same format as the catalog file.
         """
         
-        return "%-10s  %-11s  %-11s  %-3.1f  %-2i  %-5i" % (self.name, 
-                                                            self._ra, 
-                                                            self._dec if self._dec < 0 else '+'+str(self._dec),
-                                                            self.duration/3600.,
-                                                            self.cadence, 
-                                                            self.last_mjd)
-        
-    def to_file(self, fh):
-        """
-        Similar to to_line(), but writes to an open file handle.
-        """
-        
-        if not isinstance(fh, IOBase):
-            raise TypeError("Expected an open filehandle")
-        fh.write("%s\n" % self.to_line())
+        return "%-11s  %-11s  %-11s  %-3.1f  %02i" % (self.name, 
+                                                      self._ra, 
+                                                      self._dec if self._dec < 0 else '+'+str(self._dec),
+                                                      self.duration/3600.,
+                                                      self.cadence)
         
     def within_beam(self, other, width_deg=1.5):
         """
@@ -169,6 +167,109 @@ class Pulsar(ephem.FixedBody):
         return False
 
 
+def load_last_observed(filename=_LAST_OBSERVED_FILENAME):
+    """
+    Read in the file that tracks when each pulsar was last observed and return
+    a dictionary of last MJDs keyed by pulsar name.  If the file does not exist
+    an empty dictionary is returned.
+    """
+    
+    last_mjds = {}
+    if os.path.exists(filename):
+        ## Read
+        fh = open(filename, 'r')
+        lines = fh.readlines()
+        fh.close()
+        ## Parse
+        for line in lines:
+            line = line.strip().rstrip()
+            if len(line) < 3:
+                continue
+            elif line[0] == '#':
+                continue
+            name, mjd = line.split(None, 1)
+            last_mjds[name] = int(mjd, 10)
+    return last_mjds
+
+
+def load_catalog():
+    """
+    Read in the pulsar catalog and return a list of Pulsar instances with their
+    last observed MJDs filled in.  Pulsars that are not in the last observed
+    file are treated as never having been observed.
+    """
+    
+    # Load in when each pulsar was last observed
+    last_mjds = load_last_observed()
+    
+    # Load in the target list
+    ## Read
+    fh = open(_CATALOG_FILENAME, 'r')
+    lines = fh.readlines()
+    fh.close()
+    ## Parse
+    bdys = []
+    for line in lines:
+        line = line.strip().rstrip()
+        if len(line) < 3:
+            continue
+        elif line[0] == '#':
+            continue
+        bdy = Pulsar.from_line(line)
+        try:
+            bdy.last_mjd = last_mjds[bdy.name]
+        except KeyError:
+            print("Note: %s has no last observed MJD, treating it as never observed" % bdy.name)
+        bdys.append(bdy)
+    return bdys
+
+
+def save_catalog(bdys):
+    """
+    Given a list of Pulsar instances, backup the pulsar catalog and write out
+    the new version.
+    """
+    
+    if os.path.exists(_CATALOG_FILENAME):
+        shutil.copy(_CATALOG_FILENAME, _CATALOG_FILENAME+'.old')
+    fh = open(_CATALOG_FILENAME, 'w')
+    fh.write('############################################\n')
+    fh.write('#                                          #\n')
+    fh.write('# Columns:                                 #\n')
+    fh.write('#   1. Name                                #\n')
+    fh.write('#   2. RA - HH:MM:SS.SS - J2000            #\n')
+    fh.write('#   3. Declination - sDD:MM:SS.S - J2000   #\n')
+    fh.write('#   4. Observation Duration - hours        #\n')
+    fh.write('#   5. Observing Cadence - days            #\n')
+    fh.write('#                                          #\n')
+    fh.write('# The last MJD observed for each pulsar is #\n')
+    fh.write('# kept in last_observed.txt.               #\n')
+    fh.write('#                                          #\n')
+    fh.write('############################################\n')
+    for bdy in bdys:
+        fh.write("%s\n" % bdy.to_line())
+    fh.close()
+
+
+def save_last_observed(bdys):
+    """
+    Given a list of Pulsar instances, rotate the backups of the last observed
+    file and write out the new version.
+    """
+    
+    # Rotate the backups, dropping the oldest
+    for i in range(_LAST_OBSERVED_BACKUPS, 1, -1):
+        if os.path.exists('%s.%i' % (_LAST_OBSERVED_FILENAME, i-1)):
+            os.rename('%s.%i' % (_LAST_OBSERVED_FILENAME, i-1), '%s.%i' % (_LAST_OBSERVED_FILENAME, i))
+    if os.path.exists(_LAST_OBSERVED_FILENAME):
+        shutil.copy(_LAST_OBSERVED_FILENAME, _LAST_OBSERVED_FILENAME+'.1')
+    fh = open(_LAST_OBSERVED_FILENAME, 'w')
+    fh.write('# Name       Last MJD Observed\n')
+    for bdy in bdys:
+        fh.write("%-11s  %i\n" % (bdy.name, bdy.last_mjd))
+    fh.close()
+
+
 _SPACE_CONVERSION_RATE = 19.6e6 / 4096 * 4128 * 2 * 2 * 2    # B/s for two pols, two tunings, and two beams
 
 
@@ -220,20 +321,7 @@ def main(args):
     start = start + timedelta(minutes=25)
     
     # Load in the target list
-    ## Read
-    fh = open(_CATALOG_FILENAME, 'r')
-    lines = fh.readlines()
-    fh.close()
-    ## Parse
-    bdys = []
-    for line in lines:
-        line = line.strip().rstrip()
-        if line[0] == '#':
-            continue
-        elif len(line) < 3:
-            continue
-        bdy = Pulsar.from_line(line)
-        bdys.append(bdy)
+    bdys = load_catalog()
     print('Loaded %i targets' % len(bdys))
     ## Sort the pulsars by hour angle
     #ha_start = lst_start - max([bdy.duration for bdy in bdys])/86400.0*2*numpy.pi
@@ -445,26 +533,8 @@ def main(args):
                     print("  Note: observation of %s also contains %s" % (bdy.name, opt.name))
                     opt.last_mjd = bdy.last_mjd
 
-        # Backup the catalog and write out the new version
-        shutil.copy(_CATALOG_FILENAME, _CATALOG_FILENAME+'.old')
-        fh = open(_CATALOG_FILENAME, 'w')
-        fh.write('############################################\n')
-        fh.write('#                                          #\n')
-        fh.write('# Columns:                                 #\n')
-        fh.write('#   1. Name                                #\n')
-        fh.write('#   2. RA - HH:MM:SS.SS - J2000            #\n')
-        fh.write('#   3. Declination - sDD:MM:SS.S - J2000   #\n')
-        fh.write('#   4. Observation Duration - hours        #\n')
-        fh.write('#   5. Observing Cadence - days            #\n')
-        fh.write('#   6. Last MJD Observed                   #\n')
-        fh.write('#                                          #\n')
-        fh.write('# Updated:                                 #\n')
-        fh.write("#   %s UTC                #\n" % datetime.now(tz=timezone.utc).strftime('%Y/%m/%d %H:%M:%S'))
-        fh.write('#                                          #\n')
-        fh.write('############################################\n')
-        for bdy in bdys:
-            bdy.to_file(fh)
-        fh.close()
+        # Write out the new last observed MJDs
+        save_last_observed(bdys)
         
     print("Scheduling other commands:")
     atCommands = []
